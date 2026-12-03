@@ -1,6 +1,6 @@
 # 四轮车代码
 
-本仓库由 [My_foolish_idealism](https://github.com/baijing123122/My_foolish_idealism) 汇总，分别保存三个历史版本：
+分别保存三个四轮车历史版本：
 
 | 目录 | 原始压缩包 |
 | --- | --- |
