@@ -1,0 +1,192 @@
+#include "bsp_can.h"
+#include "ChassisControl.h"
+#include "board_can.h"
+#include "PowerControl.h"
+
+#define motor_measure_M3508(ptr, data)																	\
+{																																		\
+		(ptr)->last_ecd = (ptr)->ecd;																		\
+		(ptr)->angle = (uint16_t)((data)[0] << 8 | (data)[1]);						\
+		(ptr)->speed = (uint16_t)((data)[2] << 8 | (data)[3]);					\
+		(ptr)->ecd = (uint16_t)((data)[4] << 8 | (data)[5]);	\
+		(ptr)->temperate = (data)[6];																		\
+}
+
+
+void CAN1_Config(void)
+{
+	CAN_FilterTypeDef CAN_FilterType;
+	CAN_FilterType.FilterBank=0; //过滤器0 这里可设0-13
+	CAN_FilterType.FilterIdHigh=0x0000;//设置过滤器ID高16位
+	CAN_FilterType.FilterIdLow=0x0000;//设置过滤器ID低16位
+	CAN_FilterType.FilterMaskIdHigh=0x0000;//设置过滤器掩码高16位
+	CAN_FilterType.FilterMaskIdLow=0x0000;//设置过滤器掩码低16位
+	CAN_FilterType.FilterFIFOAssignment=CAN_RX_FIFO0;//采用FIFO0
+	CAN_FilterType.FilterMode=CAN_FILTERMODE_IDMASK;//采用掩码模式
+	CAN_FilterType.FilterScale=CAN_FILTERSCALE_32BIT;//采用32位掩码模式
+	CAN_FilterType.FilterActivation=ENABLE; //打开过滤器
+	CAN_FilterType.SlaveStartFilterBank=14;
+	if(HAL_CAN_ConfigFilter(&hcan1,&CAN_FilterType)!=HAL_OK)//初始化过滤器
+	{
+		Error_Handler();
+	}
+	if(HAL_CAN_ActivateNotification(&hcan1,CAN_IT_RX_FIFO0_MSG_PENDING)!=HAL_OK)//开启接受邮箱0挂起中断
+	{
+		Error_Handler();
+	}
+	if(HAL_CAN_Start(&hcan1)!=HAL_OK)//打开can
+	{
+		Error_Handler();
+	}
+}
+
+void CAN2_Config(void)
+{
+	CAN_FilterTypeDef CAN_FilterType;
+	CAN_FilterType.FilterBank=14;
+	CAN_FilterType.FilterIdHigh=0x0000;
+	CAN_FilterType.FilterIdLow=0x0000;
+	CAN_FilterType.FilterMaskIdHigh=0x0000;
+	CAN_FilterType.FilterMaskIdLow=0x0000;
+	CAN_FilterType.FilterFIFOAssignment=CAN_RX_FIFO1;
+	CAN_FilterType.FilterMode=CAN_FILTERMODE_IDMASK;
+	CAN_FilterType.FilterScale=CAN_FILTERSCALE_32BIT;
+	CAN_FilterType.FilterActivation=ENABLE;
+	CAN_FilterType.SlaveStartFilterBank=14;
+	if(HAL_CAN_ConfigFilter(&hcan2,&CAN_FilterType)!=HAL_OK)
+	{
+		Error_Handler();
+	}
+	if(HAL_CAN_ActivateNotification(&hcan2,CAN_IT_RX_FIFO1_MSG_PENDING)!=HAL_OK)
+	{
+		Error_Handler();
+	}
+	if(HAL_CAN_Start(&hcan2)!=HAL_OK)
+	{
+		Error_Handler();
+	}
+}
+/***********************************************
+函数功能：can发送数据
+入口参数：
+			ide：	0：标准帧
+					1：扩展帧
+			id：	帧ID
+			len：	数据长度
+			data：	数据
+返回值：0：成功。1：失败
+************************************************/
+uint8_t Can1_TxMessage(uint8_t ide,uint32_t id,uint8_t len,uint8_t *data)
+{
+	uint32_t   TxMailbox;
+	CAN_TxHeaderTypeDef CAN_TxHeader;
+	HAL_StatusTypeDef   HAL_RetVal; 
+	CAN_TxHeader.IDE = CAN_ID_STD;	//标准帧
+	CAN_TxHeader.StdId = id;
+	CAN_TxHeader.DLC = len;
+	CAN_TxHeader.RTR = CAN_RTR_DATA;//数据帧,CAN_RTR_REMOTE遥控帧
+	CAN_TxHeader.TransmitGlobalTime = DISABLE;
+	while (HAL_CAN_GetTxMailboxesFreeLevel(&hcan1) == 0);	// 如果三个发送邮箱都阻塞了就等待直到其中某个邮箱空闲
+	if ((hcan1.Instance->TSR & CAN_TSR_TME0) != RESET) {
+		// 检查发送邮箱0状态 如果邮箱0空闲就将待发送数据放入FIFO0
+		TxMailbox = CAN_TX_MAILBOX0;
+	} else if ((hcan1.Instance->TSR & CAN_TSR_TME1) != RESET) {
+		TxMailbox = CAN_TX_MAILBOX1;
+	} else if ((hcan1.Instance->TSR & CAN_TSR_TME2) != RESET) {
+		TxMailbox = CAN_TX_MAILBOX2;
+	}
+	HAL_RetVal = HAL_CAN_AddTxMessage(&hcan1,&CAN_TxHeader,data,&TxMailbox);
+	if(HAL_RetVal != HAL_OK)
+		return 1;
+	return 0;
+}
+
+
+/***********************************************
+函数功能：can发送数据
+入口参数：
+			ide：	0：标准帧
+					1：扩展帧
+			id：	帧ID
+			len：	数据长度
+			data：	数据
+返回值：0：成功。1：失败
+************************************************/
+uint8_t Can2_TxMessage(uint8_t ide,uint32_t id,uint8_t len,uint8_t *data)
+{
+	uint32_t   TxMailbox;
+	CAN_TxHeaderTypeDef CAN_TxHeader;
+	HAL_StatusTypeDef   HAL_RetVal; 
+	CAN_TxHeader.IDE = CAN_ID_STD;	//标准帧
+	CAN_TxHeader.StdId = id;
+	CAN_TxHeader.DLC = len;
+	CAN_TxHeader.RTR = CAN_RTR_DATA;//数据帧,CAN_RTR_REMOTE遥控帧
+	CAN_TxHeader.TransmitGlobalTime = DISABLE;
+	HAL_RetVal = HAL_CAN_AddTxMessage(&hcan2,&CAN_TxHeader,data,&TxMailbox);
+	if(HAL_RetVal != HAL_OK)
+		return 1;
+	return 0;
+}
+
+/*
+	
+*/
+int16_t PitchRealAngle,YawRealAngle;
+uint8_t Auto_Gim_mode;
+
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
+{
+	HAL_StatusTypeDef RxState;
+	RxState=HAL_CAN_GetRxMessage(hcan,CAN_RX_FIFO0,&CAN1_RxHeader,Rx_Data1);
+	while(RxState!=HAL_OK){}
+		switch(CAN1_RxHeader.StdId){
+				
+		case 0x10 : {FollowAngle = ((Rx_Data1[1]<<8)|Rx_Data1[2])>>3; break;}  //云台YAW轴4310
+		case 0x111:	{rc_ctrl.rc.ch[0] = (int16_t)(Rx_Data1[0] << 8 | Rx_Data1[1]);
+								 rc_ctrl.rc.ch[1] = (int16_t)(Rx_Data1[2] << 8 | Rx_Data1[3]);
+								 rc_ctrl.key.v = (int16_t)(Rx_Data1[4] << 8 | Rx_Data1[5]);
+								 rc_ctrl.rc.s[0] = Rx_Data1[6];
+								 Gimbol_recive(Rx_Data1[7]);break;}//云台板通讯数据处理	
+
+		case 0x112: {YawRealAngle = (Rx_Data1[0] << 8 | Rx_Data1[1]);
+								 YawAngle = (float)YawRealAngle/100;
+								 PitchRealAngle = (Rx_Data1[2] << 8 | Rx_Data1[3]); 
+								 PitchAngle = (float)PitchRealAngle/100; 
+								 rc_ctrl.rc.ch[4] = (int16_t)(Rx_Data1[4] << 8 | Rx_Data1[5]);
+			           Auto_Gim_mode = Rx_Data1[6];
+								 break;}									
+	}
+		
+}
+
+uint16_t m_tmp;
+
+void HAL_CAN_RxFifo1MsgPendingCallback(CAN_HandleTypeDef *hcan)
+{
+
+	
+	HAL_StatusTypeDef RxState;
+	RxState=HAL_CAN_GetRxMessage(hcan,CAN_RX_FIFO1,&CAN2_RxHeader,Rx_Data2);
+	while(RxState!=HAL_OK){}
+		switch(CAN2_RxHeader.StdId){
+			case 0x201: motor_measure_M3508(&M3508[0],Rx_Data2);break;
+			case 0x202: motor_measure_M3508(&M3508[1],Rx_Data2);break;
+			case 0x203: motor_measure_M3508(&M3508[2],Rx_Data2);break;
+			case 0x204: motor_measure_M3508(&M3508[3],Rx_Data2);break;
+			case 0x612:{m_tmp = (uint16_t)Rx_Data2[0] << 8 | Rx_Data2[1];
+									pm01_od.p_out = m_tmp;
+									m_tmp = (uint16_t)Rx_Data2[2] << 8 | Rx_Data2[3];
+									pm01_od.v_out = m_tmp;	
+									m_tmp = (uint16_t)Rx_Data2[4] << 8 | Rx_Data2[5];
+									pm01_od.i_out = m_tmp;break;}
+			case 0x610:{m_tmp = (uint16_t)Rx_Data2[0] << 8 | Rx_Data2[1];	
+									pm01_od.sta_code.all = m_tmp;
+									m_tmp = (uint16_t)Rx_Data2[2] << 8 | Rx_Data2[3];	
+									pm01_od.err_code = m_tmp;break;}
+
+		}
+}
+
+
+uint16_t FollowAngle,MG4010_Angle;
+									
